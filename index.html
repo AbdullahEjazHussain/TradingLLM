@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TradingLLM - Market Intelligence & Research Workspace</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Stable PDF.js CDN libraries for robust client-side PDF execution -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .arxiv-font {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        .asset-card {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .asset-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+        }
+        
+        #drawingCanvas {
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        .loader-ring {
+            display: inline-block;
+            position: relative;
+            width: 24px;
+            height: 24px;
+        }
+        .loader-ring div {
+            box-sizing: border-box;
+            display: block;
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            margin: 2px;
+            border: 2.5px solid #4f46e5;
+            border-radius: 50%;
+            animation: loader-ring 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+            border-color: #4f46e5 transparent transparent transparent;
+        }
+        @keyframes loader-ring {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-950 arxiv-font h-screen flex flex-col overflow-hidden selection:bg-indigo-100">
+
+    <header class="bg-white border-b border-slate-200 px-6 py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 z-10 shrink-0 shadow-xs">
+        <div class="flex items-center space-x-3.5">
+            <div class="bg-slate-900 text-white p-2.5 rounded-xl flex items-center justify-center shadow-md shrink-0">
+                <i data-lucide="line-chart" class="w-6 h-6 text-emerald-400"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-extrabold tracking-tight text-slate-900">TradingLLM</h1>
+                <p class="text-[11px] text-slate-500 font-semibold tracking-wide mt-0.5">Digital Stocks Commodities, Crypto Market Analysis & Research Terminal</p>
+            </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
+            <div class="relative flex items-center flex-1 sm:flex-initial">
+                <i data-lucide="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none"></i>
+                <input type="password" id="geminiApiKey" placeholder="Enter Gemini API Key (AIzaSy...)" 
+                    class="pl-10 pr-4 py-2 w-full sm:w-80 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all shadow-inner placeholder:text-slate-400" 
+                    oninput="triggerKeyVerification()">
+            </div>
+            <button id="connectBtn" onclick="triggerConnect()" class="flex items-center justify-center space-x-2 bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition-all shadow-sm">
+                <span id="connectIndicator" class="w-2 h-2 bg-white rounded-full animate-pulse"></span>
+                <span id="connectBtnText">Connect</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="flex flex-1 overflow-hidden w-full relative flex-col md:flex-row">
+        
+        <aside class="w-full md:w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto md:overflow-visible">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                        <i data-lucide="folder-git-2" class="w-3.5 h-3.5 text-slate-700"></i> Project Asset Library
+                    </h2>
+                    <p class="text-[10px] text-slate-400 mt-0.5">Select, draw, and analyze workspace assets</p>
+                </div>
+                <span id="assetCount" class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+            </div>
+
+            <div class="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col gap-2 shrink-0">
+                <label class="border-2 border-dashed border-slate-300 hover:border-slate-400 bg-white p-4 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-all group shadow-2xs">
+                    <input type="file" id="fileImporter" class="hidden" accept="image/*,application/pdf" multiple onchange="onFilesImported(event)">
+                    <div class="w-9 h-9 bg-indigo-50 rounded-full flex items-center justify-center group-hover:scale-105 transition-transform mb-1.5">
+                        <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-800"></i>
+                    </div>
+                    <span class="text-xs font-bold text-slate-700">Import Asset or PDF</span>
+                    <span class="text-[10px] text-slate-400 mt-0.5">PDF, JPEG, PNG, WebP supported</span>
+                </label>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-3 space-y-2 max-h-[300px] md:max-h-none" id="libraryContainer"></div>
+        </aside>
+
+        <section class="flex-1 flex flex-col overflow-hidden bg-slate-100 border-b md:border-b-0">
+            <div class="bg-white border-b border-slate-200 px-4 py-2.5 h-14 flex items-center justify-between shrink-0">
+                <div class="flex items-center space-x-2 overflow-hidden">
+                    <i data-lucide="eye" class="w-4 h-4 text-slate-900 shrink-0"></i>
+                    <span id="canvasTitle" class="text-xs font-bold text-slate-800 truncate tracking-wide uppercase">Workspace Viewer Canvas</span>
+                </div>
+                <div id="canvasToolbar" class="flex items-center space-x-1.5 hidden overflow-x-auto">
+                    
+                    <!-- PDF Pagination Controls -->
+                    <div id="pdfPagination" class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-2 hidden">
+                        <button onclick="changePdfPage(-1)" class="p-1 hover:bg-slate-200 rounded-md text-slate-600 transition-colors" title="Previous Page">
+                            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                        </button>
+                        <span class="text-[10px] font-extrabold px-2.5 text-slate-700">
+                            Page <span id="pdfPageNum">1</span> / <span id="pdfTotalPages">1</span>
+                        </span>
+                        <button onclick="changePdfPage(1)" class="p-1 hover:bg-slate-200 rounded-md text-slate-600 transition-colors" title="Next Page">
+                            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Scroll & Zoom Adjuster Tools -->
+                    <div class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-2 shrink-0">
+                        <button onclick="applyZoom(-0.1)" class="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition-colors" title="Zoom Out">
+                            <i data-lucide="zoom-out" class="w-4 h-4"></i>
+                        </button>
+                        <span id="zoomIndicatorValue" class="text-[10px] font-extrabold px-2.5 text-slate-700 min-w-[36px] text-center">100%</span>
+                        <button onclick="applyZoom(0.1)" class="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition-colors" title="Zoom In">
+                            <i data-lucide="zoom-in" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="applyZoom('reset')" class="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition-colors border-l border-slate-200 ml-0.5 pl-1.5" title="Reset Fit">
+                            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Drawing and Writing Selectors -->
+                    <div class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-2 shrink-0">
+                        <button onclick="setTool('draw')" id="btnDraw" class="p-1.5 rounded-lg bg-white shadow-sm border border-slate-200 text-indigo-600" title="Draw Lines">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="setTool('text')" id="btnText" class="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600" title="Add Text Annotation">
+                            <i data-lucide="type" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-2 shrink-0">
+                        <button onclick="changeDrawingColor('#ef4444')" class="w-5 h-5 rounded-full bg-red-500 m-1 border border-white focus:ring-2 focus:ring-indigo-500" title="Red Marker"></button>
+                        <button onclick="changeDrawingColor('#10b981')" class="w-5 h-5 rounded-full bg-emerald-500 m-1 border border-white focus:ring-2 focus:ring-indigo-500" title="Green Support Line"></button>
+                        <button onclick="changeDrawingColor('#3b82f6')" class="w-5 h-5 rounded-full bg-blue-500 m-1 border border-white focus:ring-2 focus:ring-indigo-500" title="Blue Target Area"></button>
+                        <button onclick="changeDrawingColor('#f59e0b')" class="w-5 h-5 rounded-full bg-amber-500 m-1 border border-white focus:ring-2 focus:ring-indigo-500" title="Trend Warning"></button>
+                    </div>
+
+                    <div class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-2 shrink-0">
+                        <select id="brushWidthSelector" onchange="changeBrushWidth(this.value)" class="bg-transparent text-[11px] font-bold px-1.5 py-0.5 border-none focus:outline-none">
+                            <option value="2">Thin Line</option>
+                            <option value="4" selected>Mid Line</option>
+                            <option value="8">Thick Zone</option>
+                        </select>
+                    </div>
+
+                    <button onclick="undoDrawingLine()" class="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors" title="Undo Action">
+                        <i data-lucide="undo" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="clearDrawingCanvas()" class="p-1.5 hover:bg-red-50 text-red-600 rounded-lg transition-colors" title="Clear Annotations">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="togglePreviewMode()" id="btnPreview" class="p-1.5 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors ml-1" title="Fullscreen Presentation Preview">
+                        <i data-lucide="maximize" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="triggerMultimodalAnalysis()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors ml-2 shrink-0">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-emerald-400"></i> Analyze with TradingLLM
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 p-4 flex flex-col items-center justify-center overflow-auto relative" id="canvasContainer">
+                <div id="fallbackScreen" class="text-center max-w-sm">
+                    <div class="w-16 h-16 bg-white border border-slate-200 shadow-xs rounded-2xl flex items-center justify-center mx-auto mb-4">
+                        <i data-lucide="monitor-play" class="w-8 h-8 text-slate-500"></i>
+                    </div>
+                    <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">No Active Document Loaded</h3>
+                    <p class="text-xs text-slate-400 mt-2 leading-relaxed">Drag & Drop files or import a technical chart / PDF report using the left panel library. Overlay your notes or trends before requesting agentic AI analysis.</p>
+                </div>
+
+                <!-- Highly scrollable surface wrapper to host scaled layouts flawlessly -->
+                <div id="renderSurface" class="w-full h-full max-w-full max-h-[calc(100vh-12rem)] bg-white border border-slate-200 shadow-md rounded-xl overflow-auto flex flex-col hidden m-auto transition-all duration-300">
+                    <div class="relative inline-block leading-none m-auto" id="canvasWrapper">
+                        <canvas id="baseAssetCanvas" class="block max-w-full h-auto"></canvas>
+                        <canvas id="drawingCanvas" class="absolute inset-0 w-full h-full block cursor-crosshair touch-none"></canvas>
+                        <input type="text" id="textInput" class="absolute hidden border-2 border-indigo-500 bg-white/90 p-1 text-sm font-bold text-slate-900 rounded shadow-lg outline-none" style="z-index: 20;">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <aside class="w-full md:w-[420px] bg-white border-t md:border-t-0 md:border-l border-slate-200 flex flex-col shrink-0">
+            <div class="p-4 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <div class="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-ping"></div>
+                    <h2 class="text-xs font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="terminal" class="w-4 h-4 text-slate-900"></i> AI Analyst Terminal
+                    </h2>
+                </div>
+                <button onclick="clearChatMemory()" class="text-[10px] font-bold text-slate-400 hover:text-red-500 transition-colors uppercase tracking-wider">Clear Chat</button>
+            </div>
+
+            <div id="chatMessageStream" class="flex-1 overflow-y-auto p-4 space-y-4 max-h-[300px] md:max-h-none">
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-slate-900 text-white rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold shadow-sm">AI</div>
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 max-w-[88%] text-[12px] leading-relaxed text-slate-800 shadow-3xs">
+                        <p class="font-extrabold text-slate-950 text-xs mb-1 font-serif">TradingLLM Terminal Initialized.</p>
+                        <p class="mb-2">Enter your Gemini API key in the header configuration and connect your workspace to route financial visual analysis requests seamlessly.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 border-t border-slate-200 bg-white flex flex-col gap-3 shrink-0">
+                <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                        <i data-lucide="globe" class="w-3.5 h-3.5 text-slate-400"></i> Report Language:
+                    </span>
+                    <select id="languageSelector" class="bg-white border border-slate-300 rounded-lg text-xs font-extrabold text-slate-700 py-1 px-2.5">
+                        <option value="English">English</option>
+                        <option value="Urdu">اردو (Urdu)</option>
+                        <option value="Hindi">हिन्दी (Hindi)</option>
+                        <option value="Arabic">العربية (Arabic)</option>
+                        <option value="German">Deutsch (German)</option>
+                        <option value="Spanish">Español (Spanish)</option>
+                    </select>
+                </div>
+                
+                <form id="promptTerminalForm" onsubmit="transmitUserPrompt(event)" class="relative">
+                    <textarea id="promptTextArea" rows="3" placeholder="Enter market query, or sketch drawings first..." 
+                        class="w-full text-xs p-3.5 pr-12 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-500 transition-all resize-none font-medium placeholder:text-slate-400"
+                        onkeydown="submitOnEnter(event)"></textarea>
+                    <button type="submit" id="sendPromptButton" class="absolute right-2.5 bottom-3 bg-slate-900 hover:bg-slate-800 text-white p-2.5 rounded-xl transition-all shadow-sm">
+                        <i data-lucide="send-horizontal" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        // Set worker location for PDF.js cleanly
+        try {
+            const pdfjs = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+            if (pdfjs) {
+                pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            }
+        } catch(e) { 
+            console.error("PDF.js loading error:", e); 
+        }
+
+        let workspaceState = { 
+            library: [], 
+            activeAssetId: null, 
+            chatList: [], 
+            apiSecKey: '',
+            drawingHistory: [],
+            currentColor: '#ef4444',
+            brushWidth: 4,
+            isDrawing: false,
+            currentTool: 'draw',
+            lastX: 0,
+            lastY: 0,
+            zoomLevel: 1.0 // Sizing multiplier to enable perfect scrolling mechanics
+        };
+
+        let baseCanvas, drawingCanvas, baseCtx, drawCtx, textInput;
+        let isPreviewMode = false;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            initDOMElements();
+            lucide.createIcons();
+            initDrawingEngine();
+            initDragAndDrop();
+        });
+
+        function initDOMElements() {
+            baseCanvas = document.getElementById('baseAssetCanvas');
+            drawingCanvas = document.getElementById('drawingCanvas');
+            textInput = document.getElementById('textInput');
+            if (baseCanvas) baseCtx = baseCanvas.getContext('2d');
+            if (drawingCanvas) drawCtx = drawingCanvas.getContext('2d');
+        }
+
+        function setTool(tool) {
+            workspaceState.currentTool = tool;
+            const btnDraw = document.getElementById('btnDraw');
+            const btnText = document.getElementById('btnText');
+            if (tool === 'draw') {
+                btnDraw.className = "p-1.5 rounded-lg bg-white shadow-sm border border-slate-200 text-indigo-600";
+                btnText.className = "p-1.5 rounded-lg hover:bg-slate-200 text-slate-600";
+            } else {
+                btnDraw.className = "p-1.5 rounded-lg hover:bg-slate-200 text-slate-600";
+                btnText.className = "p-1.5 rounded-lg bg-white shadow-sm border border-slate-200 text-indigo-600";
+            }
+        }
+
+        function triggerConnect() {
+            const keyInput = document.getElementById('geminiApiKey');
+            const key = keyInput ? keyInput.value.trim() : '';
+            const btn = document.getElementById('connectBtn');
+            const indicator = document.getElementById('connectIndicator');
+            const btnText = document.getElementById('connectBtnText');
+            
+            if (!btn || !indicator || !btnText) return;
+
+            if (key.length > 10) {
+                workspaceState.apiSecKey = key;
+                btn.className = "flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition-all shadow-sm";
+                indicator.className = "w-2 h-2 bg-white rounded-full shadow-xs";
+                btnText.innerText = "Connected";
+                addSystemNotification("TradingLLM is fully connected with your Gemini API Key.");
+            } else {
+                workspaceState.apiSecKey = '';
+                btn.className = "flex items-center justify-center space-x-2 bg-rose-600 hover:bg-rose-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition-all shadow-sm";
+                indicator.className = "w-2 h-2 bg-white rounded-full animate-ping";
+                btnText.innerText = "Error";
+                
+                addSystemNotification("API connection failed. Paste a valid Gemini key and try again.");
+                setTimeout(() => {
+                    btn.className = "flex items-center justify-center space-x-2 bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition-all shadow-sm";
+                    indicator.className = "w-2 h-2 bg-white rounded-full animate-pulse";
+                    btnText.innerText = "Connect";
+                }, 3000);
+            }
+        }
+
+        function triggerKeyVerification() {
+            const btn = document.getElementById('connectBtn');
+            const indicator = document.getElementById('connectIndicator');
+            const btnText = document.getElementById('connectBtnText');
+            
+            if (btn && indicator && btnText) {
+                btn.className = "flex items-center justify-center space-x-2 bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition-all shadow-sm";
+                indicator.className = "w-2 h-2 bg-white rounded-full animate-pulse";
+                btnText.innerText = "Connect";
+            }
+        }
+
+        function submitOnEnter(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                transmitUserPrompt(event);
+            }
+        }
+
+        function onFilesImported(event) {
+            const files = event.target.files;
+            if (files && files.length) {
+                handleUploadedFiles(files);
+            }
+        }
+
+        function initDragAndDrop() {
+            const dropZone = document.getElementById('canvasContainer');
+            if (!dropZone) return;
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    dropZone.classList.add('bg-indigo-50/50', 'border-indigo-300');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    dropZone.classList.remove('bg-indigo-50/50', 'border-indigo-300');
+                }, false);
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                const dt = e.dataTransfer;
+                const files = dt.files;
+                if (files.length) {
+                    handleUploadedFiles(files);
+                }
+            });
+        }
+
+        function handleUploadedFiles(files) {
+            const pdfjs = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+            Array.from(files).forEach((file, index) => {
+                const reader = new FileReader();
+                
+                if (file.type === "application/pdf") {
+                    reader.onload = async function(e) {
+                        try {
+                            if (!pdfjs) {
+                                throw new Error("PDF.js library is currently loading. Please retry in a moment.");
+                            }
+                            
+                            // Detach warning fix: Slice array buffer copy to safeguard native state
+                            const typedarray = new Uint8Array(e.target.result);
+                            const pdf = await pdfjs.getDocument({ data: typedarray.slice(0) }).promise;
+                            
+                            const newAsset = {
+                                id: 'custom_pdf_' + Date.now() + '_' + index,
+                                name: file.name,
+                                type: 'pdf',
+                                metadata: `PDF Document (${pdf.numPages} Pages) — ${(file.size/1024).toFixed(1)} KB`,
+                                pdfDocument: pdf, // Store fully parsed PDF Object directly to bypass repetitive loading crashes
+                                currentPage: 1,
+                                totalPages: pdf.numPages
+                            };
+                            workspaceState.library.push(newAsset);
+                            renderAssetDirectory();
+                            projectAsset(newAsset.id);
+                        } catch (err) {
+                            addSystemNotification(`Could not import PDF "${file.name}": ${err.message}`);
+                        }
+                    };
+                    reader.readAsArrayBuffer(file);
+                } else if (file.type.startsWith("image/")) {
+                    reader.onload = function(e) {
+                        const newAsset = {
+                            id: 'custom_img_' + Date.now() + '_' + index,
+                            name: file.name,
+                            type: 'uploaded',
+                            metadata: `Visual Asset — ${(file.size/1024).toFixed(1)} KB`,
+                            sourceData: e.target.result
+                        };
+                        workspaceState.library.push(newAsset);
+                        renderAssetDirectory();
+                        projectAsset(newAsset.id);
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    addSystemNotification(`Unsupported file format for "${file.name}". Please load PDF reports or standard chart screenshots.`);
+                }
+            });
+        }
+
+        function renderAssetDirectory() {
+            const container = document.getElementById('libraryContainer');
+            const counter = document.getElementById('assetCount');
+            if (!container) return;
+            if (counter) counter.innerText = workspaceState.library.length;
+
+            if(!workspaceState.library.length) {
+                container.innerHTML = `<div class="text-center py-10"><p class="text-xs text-slate-400">No assets imported.</p></div>`;
+                return;
+            }
+
+            container.innerHTML = '';
+            workspaceState.library.forEach(asset => {
+                const isActive = asset.id === workspaceState.activeAssetId;
+                const card = document.createElement('div');
+                card.className = `asset-card p-3 rounded-xl border transition-all cursor-pointer ${isActive ? 'bg-indigo-50 border-indigo-300 text-indigo-950 shadow-xs' : 'bg-white border-slate-200 hover:bg-slate-50'}`;
+                card.onclick = () => projectAsset(asset.id);
+                card.innerHTML = `
+                    <div class="flex items-start gap-3">
+                        <div class="p-2 rounded-lg ${isActive ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-500'} mt-0.5 shrink-0">
+                            <i data-lucide="${asset.type === 'pdf' ? 'file-text' : 'image'}" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <h4 class="text-xs font-bold truncate">${asset.name}</h4>
+                            <p class="text-[10px] text-slate-400 mt-0.5 font-semibold truncate">${asset.metadata}</p>
+                        </div>
+                        <button onclick="deleteAsset('${asset.id}', event)" class="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors shrink-0" title="Delete Asset">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+            lucide.createIcons();
+        }
+
+        function deleteAsset(assetId, event) {
+            if (event) event.stopPropagation();
+            
+            workspaceState.library = workspaceState.library.filter(a => a.id !== assetId);
+            
+            if (workspaceState.activeAssetId === assetId) {
+                workspaceState.activeAssetId = null;
+                document.getElementById('fallbackScreen').classList.remove('hidden');
+                document.getElementById('renderSurface').classList.add('hidden');
+                document.getElementById('canvasToolbar').classList.add('hidden');
+                document.getElementById('canvasTitle').innerText = 'Workspace Viewer Canvas';
+            }
+            
+            renderAssetDirectory();
+        }
+
+        async function projectAsset(assetId) {
+            workspaceState.activeAssetId = assetId;
+            workspaceState.zoomLevel = 1.0; // Reset scale on switch
+            const zoomText = document.getElementById('zoomIndicatorValue');
+            if (zoomText) zoomText.innerText = '100%';
+
+            renderAssetDirectory();
+            const asset = workspaceState.library.find(a => a.id === assetId);
+            if(!asset) return;
+
+            document.getElementById('fallbackScreen').classList.add('hidden');
+            document.getElementById('renderSurface').classList.remove('hidden');
+            document.getElementById('canvasToolbar').classList.remove('hidden');
+            document.getElementById('canvasTitle').innerText = asset.name;
+
+            const pdfPagination = document.getElementById('pdfPagination');
+            
+            if (asset.type === 'pdf') {
+                if (pdfPagination) {
+                    pdfPagination.classList.remove('hidden');
+                    document.getElementById('pdfPageNum').innerText = asset.currentPage;
+                    document.getElementById('pdfTotalPages').innerText = asset.totalPages;
+                }
+                await renderPdfPage(asset);
+            } else {
+                if (pdfPagination) {
+                    pdfPagination.classList.add('hidden');
+                }
+                const img = new Image();
+                img.onload = function() {
+                    if (baseCanvas && baseCtx) {
+                        baseCanvas.width = img.width > 1200 ? 1200 : img.width;
+                        baseCanvas.height = (baseCanvas.width / img.width) * img.height;
+                        baseCtx.drawImage(img, 0, 0, baseCanvas.width, baseCanvas.height);
+                        matchLayerCanvasSizes();
+                    }
+                };
+                img.src = asset.sourceData;
+            }
+        }
+
+        async function renderPdfPage(asset) {
+            try {
+                if (!asset.pdfDocument) throw new Error("PDF document not cached or initialized properly");
+                
+                // Directly access pre-cached document proxy to eliminate transfer crashes
+                const pdf = asset.pdfDocument;
+                const page = await pdf.getPage(asset.currentPage);
+                const viewport = page.getViewport({ scale: 1.5 });
+                
+                if (baseCanvas && baseCtx) {
+                    const containerWidth = document.getElementById('canvasContainer').clientWidth - 48;
+                    const targetWidth = Math.min(Math.max(containerWidth, 800), 1200);
+                    
+                    baseCanvas.width = viewport.width > targetWidth ? targetWidth : viewport.width;
+                    const scale = baseCanvas.width / viewport.width;
+                    const scaledViewport = page.getViewport({ scale: 1.5 * scale });
+                    
+                    baseCanvas.width = scaledViewport.width;
+                    baseCanvas.height = scaledViewport.height;
+                    
+                    await page.render({ canvasContext: baseCtx, viewport: scaledViewport }).promise;
+                    matchLayerCanvasSizes();
+                }
+            } catch (err) {
+                addSystemNotification(`Failed to render page: ${err.message}`);
+            }
+        }
+
+        async function changePdfPage(offset) {
+            const asset = workspaceState.library.find(a => a.id === workspaceState.activeAssetId);
+            if (!asset || asset.type !== 'pdf') return;
+            
+            const newPage = asset.currentPage + offset;
+            if (newPage >= 1 && newPage <= asset.totalPages) {
+                asset.currentPage = newPage;
+                document.getElementById('pdfPageNum').innerText = newPage;
+                clearDrawingCanvas();
+                workspaceState.drawingHistory = [];
+                await renderPdfPage(asset);
+            }
+        }
+
+        function matchLayerCanvasSizes() {
+            if (!drawingCanvas || !baseCanvas) return;
+            drawingCanvas.width = baseCanvas.width;
+            drawingCanvas.height = baseCanvas.height;
+            
+            const scaledWidth = baseCanvas.width * workspaceState.zoomLevel;
+            const scaledHeight = baseCanvas.height * workspaceState.zoomLevel;
+            baseCanvas.style.width = `${scaledWidth}px`;
+            baseCanvas.style.height = `${scaledHeight}px`;
+            drawingCanvas.style.width = `${scaledWidth}px`;
+            drawingCanvas.style.height = `${scaledHeight}px`;
+
+            clearDrawingCanvas();
+        }
+
+        function applyZoom(factor) {
+            if (!workspaceState.activeAssetId) return;
+            if (factor === 'reset') {
+                workspaceState.zoomLevel = 1.0;
+            } else {
+                workspaceState.zoomLevel = Math.max(0.5, Math.min(3.0, workspaceState.zoomLevel + factor));
+            }
+            
+            if (baseCanvas && drawingCanvas) {
+                const scaledWidth = baseCanvas.width * workspaceState.zoomLevel;
+                const scaledHeight = baseCanvas.height * workspaceState.zoomLevel;
+                
+                baseCanvas.style.width = `${scaledWidth}px`;
+                baseCanvas.style.height = `${scaledHeight}px`;
+                drawingCanvas.style.width = `${scaledWidth}px`;
+                drawingCanvas.style.height = `${scaledHeight}px`;
+            }
+            
+            const zoomText = document.getElementById('zoomIndicatorValue');
+            if (zoomText) {
+                zoomText.innerText = `${Math.round(workspaceState.zoomLevel * 100)}%`;
+            }
+        }
+
+        function togglePreviewMode() {
+            const surface = document.getElementById('renderSurface');
+            const icon = document.querySelector('#btnPreview i');
+            
+            isPreviewMode = !isPreviewMode;
+            
+            if (isPreviewMode) {
+                surface.classList.remove('w-full', 'h-full', 'max-w-full', 'max-h-[calc(100vh-12rem)]', 'shadow-md', 'border', 'rounded-xl', 'm-auto');
+                surface.classList.add('absolute', 'inset-4', 'z-50', 'bg-slate-100', 'p-4', 'shadow-2xl', 'rounded-2xl', 'border-2', 'border-indigo-400');
+                if(icon) icon.setAttribute('data-lucide', 'minimize');
+            } else {
+                surface.classList.add('w-full', 'h-full', 'max-w-full', 'max-h-[calc(100vh-12rem)]', 'shadow-md', 'border', 'rounded-xl', 'm-auto');
+                surface.classList.remove('absolute', 'inset-4', 'z-50', 'bg-slate-100', 'p-4', 'shadow-2xl', 'rounded-2xl', 'border-2', 'border-indigo-400');
+                if(icon) icon.setAttribute('data-lucide', 'maximize');
+            }
+            lucide.createIcons();
+        }
+
+        function initDrawingEngine() {
+            if (!drawingCanvas) return;
+            const getCoordinates = (e) => {
+                const rect = drawingCanvas.getBoundingClientRect();
+                const scaleX = drawingCanvas.width / rect.width;
+                const scaleY = drawingCanvas.height / rect.height;
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+            };
+
+            const startDrawing = (e) => {
+                if (workspaceState.currentTool !== 'draw') return;
+                e.preventDefault();
+                workspaceState.isDrawing = true;
+                const coords = getCoordinates(e);
+                workspaceState.lastX = coords.x;
+                workspaceState.lastY = coords.y;
+                saveCanvasState();
+            };
+
+            const draw = (e) => {
+                if (!workspaceState.isDrawing || workspaceState.currentTool !== 'draw') return;
+                e.preventDefault();
+                const coords = getCoordinates(e);
+                if (drawCtx) {
+                    drawCtx.beginPath();
+                    drawCtx.moveTo(workspaceState.lastX, workspaceState.lastY);
+                    drawCtx.lineTo(coords.x, coords.y);
+                    drawCtx.strokeStyle = workspaceState.currentColor;
+                    drawCtx.lineWidth = workspaceState.brushWidth;
+                    drawCtx.lineCap = 'round';
+                    drawCtx.lineJoin = 'round';
+                    drawCtx.stroke();
+                }
+                workspaceState.lastX = coords.x;
+                workspaceState.lastY = coords.y;
+            };
+
+            const stopDrawing = () => { workspaceState.isDrawing = false; };
+
+            drawingCanvas.addEventListener('click', (e) => {
+                if (workspaceState.currentTool === 'text') {
+                    const coords = getCoordinates(e);
+                    const scaleFactor = drawingCanvas.width / drawingCanvas.offsetWidth;
+                    textInput.style.display = 'block';
+                    textInput.style.left = (coords.x / scaleFactor) + 'px';
+                    textInput.style.top = (coords.y / (drawingCanvas.height / drawingCanvas.offsetHeight)) + 'px';
+                    textInput.dataset.x = coords.x;
+                    textInput.dataset.y = coords.y;
+                    textInput.focus();
+                }
+            });
+
+            textInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    saveCanvasState();
+                    drawCtx.fillStyle = workspaceState.currentColor;
+                    drawCtx.font = 'bold 16px sans-serif';
+                    drawCtx.fillText(textInput.value, parseInt(textInput.dataset.x), parseInt(textInput.dataset.y));
+                    textInput.value = '';
+                    textInput.style.display = 'none';
+                }
+            });
+
+            drawingCanvas.addEventListener('mousedown', startDrawing);
+            drawingCanvas.addEventListener('mousemove', draw);
+            drawingCanvas.addEventListener('mouseup', stopDrawing);
+            drawingCanvas.addEventListener('mouseout', stopDrawing);
+            drawingCanvas.addEventListener('touchstart', startDrawing);
+            drawingCanvas.addEventListener('touchmove', draw);
+            drawingCanvas.addEventListener('touchend', stopDrawing);
+        }
+
+        function changeDrawingColor(color) { workspaceState.currentColor = color; }
+        function changeBrushWidth(width) { workspaceState.brushWidth = parseInt(width, 10); }
+        function saveCanvasState() {
+            if (drawCtx && drawingCanvas) {
+                workspaceState.drawingHistory.push(drawCtx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height));
+                if(workspaceState.drawingHistory.length > 15) workspaceState.drawingHistory.shift();
+            }
+        }
+        function undoDrawingLine() {
+            if (workspaceState.drawingHistory.length > 0 && drawCtx) {
+                const previousState = workspaceState.drawingHistory.pop();
+                drawCtx.putImageData(previousState, 0, 0);
+            }
+        }
+        function clearDrawingCanvas() {
+            if (drawCtx && drawingCanvas) drawCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        }
+
+        function addSystemNotification(msg) {
+            const stream = document.getElementById('chatMessageStream');
+            const card = document.createElement('div');
+            card.className = "bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 text-xs text-indigo-950 font-medium flex items-start gap-2 animate-fade-in";
+            card.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-slate-900 shrink-0 mt-0.5"></i><div>${msg}</div>`;
+            stream.appendChild(card);
+            stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
+            lucide.createIcons();
+        }
+
+        function appendChatMessage(role, text) {
+            const stream = document.getElementById('chatMessageStream');
+            const isUser = role === 'user';
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex items-start gap-3 ${isUser ? 'justify-end' : ''}`;
+            const formatted = text.replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            wrapper.innerHTML = isUser ? `
+                <div class="bg-slate-900 text-white rounded-2xl p-4 max-w-[88%] text-[12.5px] shadow-3xs font-medium">${formatted}</div>
+                <div class="w-8 h-8 bg-indigo-100 text-indigo-800 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold shadow-sm">ME</div>
+            ` : `
+                <div class="w-8 h-8 bg-slate-900 text-white rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold shadow-sm">AI</div>
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 max-w-[88%] text-[12.5px] leading-relaxed text-slate-800 shadow-3xs">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
+                        <span class="font-extrabold text-slate-900 text-[11px] uppercase tracking-wide">TradingLLM Analyst</span>
+                    </div>
+                    <div class="prose prose-sm prose-slate text-[12.5px]">${formatted}</div>
+                </div>
+            `;
+            stream.appendChild(wrapper);
+            stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
+            lucide.createIcons();
+        }
+
+        async function triggerMultimodalAnalysis() {
+            const asset = workspaceState.library.find(a => a.id === workspaceState.activeAssetId);
+            if (!asset) { addSystemNotification("Select or import an asset into the view first."); return; }
+            
+            let query = `Analyzing asset: "${asset.name}".`;
+            if (asset.type === 'pdf') {
+                query = `Analyzing page ${asset.currentPage} of the PDF Document "${asset.name}". Please provide a detailed breakdown and outlook.`;
+            }
+            appendChatMessage('user', query);
+            
+            const composite = document.createElement('canvas');
+            composite.width = baseCanvas.width;
+            composite.height = baseCanvas.height;
+            const ctx = composite.getContext('2d');
+            ctx.drawImage(baseCanvas, 0, 0);
+            ctx.drawImage(drawingCanvas, 0, 0);
+            await executeGeminiRequest("Analyze this annotated workspace page.", composite.toDataURL('image/jpeg', 0.85).split(',')[1]);
+        }
+
+        async function transmitUserPrompt(event) {
+            if (event) event.preventDefault();
+            const promptArea = document.getElementById('promptTextArea');
+            const query = promptArea.value.trim();
+            if(!query) return;
+            appendChatMessage('user', query);
+            promptArea.value = '';
+            let base64 = null;
+            if(workspaceState.activeAssetId) {
+                const composite = document.createElement('canvas');
+                composite.width = baseCanvas.width;
+                composite.height = baseCanvas.height;
+                const ctx = composite.getContext('2d');
+                ctx.drawImage(baseCanvas, 0, 0);
+                ctx.drawImage(drawingCanvas, 0, 0);
+                base64 = composite.toDataURL('image/jpeg', 0.85).split(',')[1];
+            }
+            await executeGeminiRequest(query, base64);
+        }
+
+        async function executeGeminiRequest(userPrompt, imageBase64) {
+            const stream = document.getElementById('chatMessageStream');
+            const loader = document.createElement('div');
+            loader.className = "flex items-start gap-3 justify-start temp-loader";
+            loader.innerHTML = `<div class="w-8 h-8 bg-slate-900 text-white rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold">AI</div><div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-[12px] text-slate-600">TradingLLM is analyzing patterns...</div>`;
+            stream.appendChild(loader);
+            
+            const lang = document.getElementById('languageSelector').value;
+            const systemContext = `You are TradingLLM, an agentic friendly financial analyst who can interpret financial technical charts and PDF reports.
+Always respond in ${lang}.
+If the user's prompt is a generic query, interpret the loaded chart or asset to provide professional, actionable outlooks on stock moves, commodities breakouts, or crypto trends.
+If the active file is a PDF, refer explicitly to the current active page and provide a detailed analysis citing the page like: [Page X] or [Reference: Document name, Page X].`;
+
+            const models = ["gemini-3-flash-preview", "gemini-2.5-flash", "gemini-1.5-flash"];
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }, imageBase64 ? { inlineData: { mimeType: "image/jpeg", data: imageBase64 } } : null].filter(Boolean) }],
+                systemInstruction: { parts: [{ text: systemContext }] }
+            };
+
+            let responseText = "";
+            for (const model of models) {
+                try {
+                    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${workspaceState.apiSecKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await resp.json();
+                    responseText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (responseText) break;
+                } catch(e) { continue; }
+            }
+            
+            document.querySelectorAll('.temp-loader').forEach(el => el.remove());
+            appendChatMessage('ai', responseText || "API Key Error: Verify your Gemini API Key is entered and connected in the header configuration.");
+        }
+        
+        function clearChatMemory() {
+            document.getElementById('chatMessageStream').innerHTML = `<div class="flex items-start gap-3"><div class="w-8 h-8 bg-slate-900 text-white rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold shadow-sm">AI</div><div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 max-w-[88%] text-[12px] text-slate-800 font-serif">Terminal cleared. Send a message to start a new analysis.</div></div>`;
+        }
+    </script>
+</body>
+</html>
